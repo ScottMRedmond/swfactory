@@ -7,7 +7,7 @@ Session date: 2026-11-28
 - **Hardware checked:** chassis, ports, SSD, both RAM slots, Windows 11 activation.
 - **Problem found:** one RAM stick (unbranded) is defective. The seller has been contacted and promised a replacement stick (2026-12-05).
 - **Current setup:** running on the good stick only (16GB, single-channel).
-- **Plan:** test in Windows 11 → update the BIOS and firmware → install Ubuntu Server LTS on a new NVMe SSD, leaving the original SATA SSD (with Windows) untouched.
+- **Plan:** test in Windows 11 → update the BIOS and firmware → install Ubuntu Server LTS on a new 1 TB NVMe SSD, leaving the original SATA SSD (with Windows) untouched.
 - **Fallback:** if the replacement RAM doesn't work, return the PC with its original SATA SSD and keep the NVMe SSD for a later upgrade.
 
 ## Installing Ubuntu on the NVMe SSD
