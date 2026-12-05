@@ -1,5 +1,7 @@
 # AGENTS.md
 
+This repo is public: never commit machine names, account names, personal notes or anything from home-repo.
+
 ## Agent skills
 
 ### Issue tracker
