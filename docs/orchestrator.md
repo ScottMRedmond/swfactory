@@ -426,7 +426,7 @@ The daily cap and a usage pause never open one: they're the factory working as d
 
 **Down.** There's no alert in v1. If nothing seems to be happening, `factory status` shows when the last poll ran, and systemd restarts the orchestrator after a crash. The factory PC is always on, so a dead-man's switch would now only fire on a real fault (it couldn't on the Mac mini, which slept); adding one is left for later.
 
-**The CLI.** `factory` runs on the factory PC and reads the SQLite file directly; there's no server. You reach it with key-only SSH as the `swfactory` user (password login off), e.g. `ssh swfactory@donut factory status`.
+**The CLI.** `factory` runs on the factory PC and reads the SQLite file directly; there's no server. You reach it with key-only SSH as the `swfactory` user (password login off), e.g. `ssh swfactory@factory-pc factory status`.
 
 - `factory status`: whether the factory is paused, the latest usage reading and its age, today's count against the cap, runs in flight, the queue (oldest first, with why each is held), the last successful poll per repo, and open factory problems.
 - `factory runs`: the last 20 rows, filtered with `--repo`, `--ticket`, `--task`, `--outcome` and `--since`, or `--json`. `factory runs <id>` shows one row in full: dispatch, result, the check output's tail, the retry chain, and the log link.
