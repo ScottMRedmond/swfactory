@@ -4,7 +4,7 @@ How to set up the orchestrator on the factory PC, release a new version, and rec
 
 **Not yet tested on the PC.** This runbook replaces the Mac mini one, which was tested on 2026-11-22. Steps marked *untested* are the ones most likely to need fixing on the first real deploy.
 
-The orchestrator is one process (`factory serve`) and one SQLite file. systemd runs it as the `swfactory` user, from `orchestrator/deploy/factory-orchestrator.service`. The same PC is the development machine, under your development account, `<you>`, and is administered as a separate `admin` account. [Steps 0–2](#0-the-pc) set up the three accounts and keep them apart.
+The orchestrator is one process (`factory serve`) and one SQLite file. systemd runs it as the `swfactory` user, from `orchestrator/deploy/factory-orchestrator.service`. The same PC is the development machine, under your development account, `carl`, and is administered as a separate `scott` account. [Steps 0–2](#0-the-pc) set up the three accounts and keep them apart.
 
 | What | Where |
 |---|---|
@@ -23,8 +23,8 @@ The orchestrator is one process (`factory serve`) and one SQLite file. systemd r
 ### 0. The PC
 
 1. In the BIOS (F1 at power-on on a ThinkCentre): set **After Power Loss** to **Power On**, so it comes back after a power cut.
-2. Install **Ubuntu Server LTS** (24.04 or newer). Call the machine `factory-pc`, name the installer's account `admin`, and tick **Install OpenSSH server**. `admin` is the only account that can use `sudo`, and you never develop or run agents as it (see [step 2](#2-your-development-account)). Ubuntu Server doesn't sleep and installs security updates by itself (`unattended-upgrades`).
-3. Let it reboot by itself when an update needs one, such as a new kernel. Otherwise the update is installed but not running until someone reboots. As `admin`, write `/etc/apt/apt.conf.d/52factory-upgrades`:
+2. Install **Ubuntu Server LTS** (24.04 or newer). Call the machine `donut`, name the installer's account `scott`, and tick **Install OpenSSH server**. `scott` is the only account that can use `sudo`, and you never develop or run agents as it (see [step 2](#2-your-development-account)). Ubuntu Server doesn't sleep and installs security updates by itself (`unattended-upgrades`).
+3. Let it reboot by itself when an update needs one, such as a new kernel. Otherwise the update is installed but not running until someone reboots. As `scott`, write `/etc/apt/apt.conf.d/52factory-upgrades`:
 
    ```
    Unattended-Upgrade::Automatic-Reboot "true";
@@ -32,26 +32,27 @@ The orchestrator is one process (`factory serve`) and one SQLite file. systemd r
    ```
 
    04:30 is after the 03:30 [backup](#backups). The orchestrator comes back by itself after a reboot ([step 7](#7-the-systemd-service)), and runs in flight keep going on Actions. Check (*untested*): `sudo unattended-upgrade --dry-run --debug` runs without errors, and `/var/run/reboot-required` doesn't stay around for more than a day.
-4. Reserve its IP address in the router's DHCP settings, and give the laptop the name in `~/.ssh/config`. `User` is your development account, `<you>`, which you'll add in step 1, so plain `ssh factory-pc` and VS Code Remote-SSH use it:
+4. Give the laptop the name in `~/.ssh/config`. The PC answers on the home network as `donut.local` (mDNS). `User` is your development account, `carl`, which you'll add in step 1, so plain `ssh donut` and VS Code Remote-SSH use it. `AddressFamily inet` keeps SSH on IPv4: `donut.local` also resolves to an IPv6 address, and the firewall's SSH rule ([step 1](#1-the-accounts-and-ssh)) only lets in IPv4:
 
    ```
-   Host factory-pc
-       HostName <IP address>
-       User <you>
+   Host donut
+       HostName donut.local
+       AddressFamily inet
+       User carl
        ForwardAgent no
    ```
 
-5. Check from the laptop: `ssh admin@factory-pc hostname` prints `factory-pc`. Then pull the PC's power cable, plug it back in without pressing the power button, and check it answers `ssh admin@factory-pc true` again once it has booted.
+5. Check from the laptop: `ssh scott@donut hostname` prints `donut`. Then pull the PC's power cable, plug it back in without pressing the power button, and check it answers `ssh scott@donut true` again once it has booted.
 
 ### 1. The accounts and SSH
 
-As `admin` on the PC:
+As `scott` on the PC:
 
-1. Add the `swfactory` user and `<you>`. Neither has a password, so they can only be reached with an SSH key, and neither is in the `sudo` group:
+1. Add the `swfactory` user and `carl`. Neither has a password, so they can only be reached with an SSH key, and neither is in the `sudo` group:
 
    ```sh
    sudo adduser --disabled-password --gecos "" swfactory
-   sudo adduser --disabled-password --gecos "" <you>
+   sudo adduser --disabled-password --gecos "" carl
    sudo chmod 700 /home/*
    ```
 
@@ -59,20 +60,22 @@ As `admin` on the PC:
 2. From the laptop, put your public key on all three accounts and check they get in:
 
    ```sh
-   ssh-copy-id admin@factory-pc               # with admin's password
-   ssh -t admin@factory-pc 'for u in swfactory <you>; do
+   ssh-copy-id scott@donut               # with scott's password
+   ssh -t scott@donut 'for u in swfactory carl; do
      sudo install -d -m 700 -o $u -g $u /home/$u/.ssh &&
      sudo install -m 600 -o $u -g $u ~/.ssh/authorized_keys /home/$u/.ssh/; done'
-   ssh swfactory@factory-pc true
-   ssh factory-pc true
+   ssh swfactory@donut true
+   ssh donut true
    ```
 
-3. Turn off password login for SSH. Add to `/etc/ssh/sshd_config.d/100-factory.conf`, then `sudo systemctl restart ssh`:
+3. Turn off password login for SSH. Add to `/etc/ssh/sshd_config.d/01-local.conf`, then `sudo systemctl restart ssh`:
 
    ```
    PasswordAuthentication no
    KbdInteractiveAuthentication no
    ```
+
+   sshd keeps the first value it reads for each setting, and reads the drop-ins in name order. Ubuntu's installer can write `PasswordAuthentication yes` to `50-cloud-init.conf`, so the file's name must sort before it: `100-factory.conf` sorts after it and is ignored. Check: `sudo sshd -T | grep -iE 'passwordauthentication|kbdinteractive'` prints `no` for both.
 
 4. Turn on the firewall, letting in only SSH from the home network. Allow SSH **before** enabling it, or the session you're in is cut off. `<home subnet>` is the network the router hands out, such as `192.168.1.0/24`:
 
@@ -87,54 +90,54 @@ As `admin` on the PC:
 5. Check from the laptop that the key gets in, a password is refused, the homes are closed, and the firewall is on:
 
    ```sh
-   ssh swfactory@factory-pc true                          # succeeds
-   ssh -o PubkeyAuthentication=no swfactory@factory-pc    # must fail with "Permission denied (publickey)"
-   ssh factory-pc ls /home/swfactory                      # must fail with "Permission denied"
-   ssh factory-pc ls /home/admin                          # must fail with "Permission denied"
-   ssh -t admin@factory-pc sudo ufw status                # "Status: active", and only the port 22 rule
+   ssh swfactory@donut true                          # succeeds
+   ssh -o PubkeyAuthentication=no swfactory@donut    # must fail with "Permission denied (publickey)"
+   ssh donut ls /home/swfactory                      # must fail with "Permission denied"
+   ssh donut ls /home/scott                          # must fail with "Permission denied"
+   ssh -t scott@donut sudo ufw status                # "Status: active", and only the port 22 rule
    ```
 
 SSH works on the home network only. There's no access from away: Tailscale is left for later, if it's ever needed.
 
 ### 2. Your development account
 
-You develop on this PC as `<you>`, often with an agent working as you. Treat anything running as you as something that may be turned against you, for example by a prompt injection in an issue, a web page or a dependency. It can change any file you own, so it must have no way to become root or `swfactory`, and no way back to the laptop.
+You develop on this PC as `carl`, often with an agent working as you. Treat anything running as you as something that may be turned against you, for example by a prompt injection in an issue, a web page or a dependency. It can change any file you own, so it must have no way to become root or `swfactory`, and no way back to the laptop.
 
-**No sudo, not even with a password.** An agent working as you could edit your `~/.bashrc` to catch your password the next time you typed `sudo`. So `<you>` isn't in the `sudo` group, and admin work is done as `admin`:
+**No sudo, not even with a password.** An agent working as you could edit your `~/.bashrc` to catch your password the next time you typed `sudo`. So `carl` isn't in the `sudo` group, and admin work is done as `scott`:
 
-- Reach `admin` only with a fresh `ssh admin@factory-pc` from the laptop, never with `su` or `ssh` from a shell of yours, which could be tampered with.
-- Reach `admin` from a terminal only, never with VS Code Remote-SSH. VS Code installs its server and your extensions in the account it connects to, so as `admin` every extension would run with `admin`'s sudo.
-- As `admin`, never run anything from your home: no scripts, checkouts or unit files from `/home/<you>`. This runbook only ever copies from `/home/swfactory/swfactory`, which is a release tag.
-- Every `sudo` on the PC is run as `admin`, except `swfactory`'s one restart rule ([step 8](#8-let-swfactory-restart-its-own-service)).
+- Reach `scott` only with a fresh `ssh scott@donut` from the laptop, never with `su` or `ssh` from a shell of yours, which could be tampered with.
+- Reach `scott` from a terminal only, never with VS Code Remote-SSH. VS Code installs its server and your extensions in the account it connects to, so as `scott` every extension would run with `scott`'s sudo.
+- As `scott`, never run anything from your home: no scripts, checkouts or unit files from `/home/carl`. This runbook only ever copies from `/home/swfactory/swfactory`, which is a release tag.
+- Every `sudo` on the PC is run as `scott`, except `swfactory`'s one restart rule ([step 8](#8-let-swfactory-restart-its-own-service)).
 
-Check, as `admin` (*untested*: the exact message may differ):
+Check, as `scott` (*untested*: the exact message may differ):
 
 ```sh
-sudo -l -U <you>                                        # "User <you> is not allowed to run sudo"
+sudo -l -U carl                                        # "User carl is not allowed to run sudo"
 sudo grep -rs NOPASSWD /etc/sudoers /etc/sudoers.d      # only the swfactory rule from step 8, once it exists
 ```
 
-**No `docker` group, and no root Docker daemon.** A container started through the system daemon can mount `/home/swfactory`. Use **rootless Docker** instead, which runs a daemon as you, with only your rights. *Untested here.* As `admin`, install Docker Engine from Docker's apt repository (docs.docker.com → Install → Ubuntu), including `docker-ce-rootless-extras`, plus `uidmap`. Then:
+**No `docker` group, and no root Docker daemon.** A container started through the system daemon can mount `/home/swfactory`. Use **rootless Docker** instead, which runs a daemon as you, with only your rights. *Untested here.* As `scott`, install Docker Engine from Docker's apt repository (docs.docker.com → Install → Ubuntu), including `docker-ce-rootless-extras`, plus `uidmap`. Then:
 
 ```sh
-# as admin
+# as scott
 sudo systemctl disable --now docker.service docker.socket   # no root daemon
 sudo rm -f /var/run/docker.sock                             # and no leftover socket
-sudo loginctl enable-linger <you>                           # keep your daemon running when you're logged out
-# as <you>
+sudo loginctl enable-linger carl                           # keep your daemon running when you're logged out
+# as carl
 dockerd-rootless-setuptool.sh install
 systemctl --user enable docker                              # start it at boot
 docker context use rootless
 ```
 
-Check, as `<you>`:
+Check, as `carl`:
 
 ```sh
 getent group docker                                          # no members after the last ":"
 docker run --rm -v /home/swfactory:/h alpine ls /h           # must fail with "Permission denied"
 ```
 
-`unattended-upgrades` only updates packages from Ubuntu's own archive, so it leaves Docker alone. To have Docker's security fixes installed the same way, as `admin`, add to `/etc/apt/apt.conf.d/52factory-upgrades` (from [step 0](#0-the-pc)):
+`unattended-upgrades` only updates packages from Ubuntu's own archive, so it leaves Docker alone. To have Docker's security fixes installed the same way, as `scott`, add to `/etc/apt/apt.conf.d/52factory-upgrades` (from [step 0](#0-the-pc)):
 
 ```
 Unattended-Upgrade::Origins-Pattern { "origin=Docker"; };
@@ -142,27 +145,27 @@ Unattended-Upgrade::Origins-Pattern { "origin=Docker"; };
 
 Check (*untested*: the origin's name is from Docker's `Release` file, so look there if it doesn't match): `sudo unattended-upgrade --dry-run --debug 2>&1 | grep -i docker` lists `origin=Docker` among the allowed origins.
 
-**A container that writes to a folder of yours should run as root inside it.** In rootless Docker, root in a container is `<you>` on the host, with no more rights than you have. Any other container user maps to one of your subordinate UIDs, such as 100999. Files that user writes to a bind-mounted folder (`docker run -v`) belong to that UID on the host, and `<you>` can't edit or delete them. If an image runs as another user, add `--user root`. Check, as `<you>`: `ls -ln` on the folder shows only your own UID.
+**A container that writes to a folder of yours should run as root inside it.** In rootless Docker, root in a container is `carl` on the host, with no more rights than you have. Any other container user maps to one of your subordinate UIDs, such as 100999. Files that user writes to a bind-mounted folder (`docker run -v`) belong to that UID on the host, and `carl` can't edit or delete them. If an image runs as another user, add `--user root`. Check, as `carl`: `ls -ln` on the folder shows only your own UID.
 
 **Nothing on the PC can reach back into the laptop.** An SSH connection doesn't let the PC in unless something is forwarded, so on the laptop (*untested*: check the settings' names when you get there):
 
-- Keep `ForwardAgent no` for `factory-pc` ([step 0](#0-the-pc)), and in VS Code's settings set `"remote.SSH.enableAgentForwarding": false`. With forwarding on, anything running as you on the PC can use your laptop's SSH keys while you're connected.
+- Keep `ForwardAgent no` for `donut` ([step 0](#0-the-pc)), and in VS Code's settings set `"remote.SSH.enableAgentForwarding": false`. With forwarding on, anything running as you on the PC can use your laptop's SSH keys while you're connected.
 - Don't use `ssh -R` (remote forwarding) or `-X` (X11) to the PC.
 - In System Settings → General → Sharing, turn off **Remote Login**, and **File Sharing** if you don't use it, and turn on the firewall (System Settings → Network → Firewall). The PC is on the same home network, so any service the laptop offers is open to it.
 
 One path remains: VS Code itself. Its server runs on the PC, and VS Code warns that a compromised remote can use the connection to run code on your local machine. Keep VS Code updated.
 
-**Agents run straight on the PC as `<you>`, with no dev container.** The accounts above are the boundary: an agent can't become root or `swfactory`, read the App key, or reach the laptop. A container would only protect `<you>`'s own files, such as your shell startup files, other checkouts and VS Code's settings and extensions on the PC, and this runbook already treats all of those as possibly tampered with. So keep nothing in `<you>` worth more than the code and the limited token below.
+**Agents run straight on the PC as `carl`, with no dev container.** The accounts above are the boundary: an agent can't become root or `swfactory`, read the App key, or reach the laptop. A container would only protect `carl`'s own files, such as your shell startup files, other checkouts and VS Code's settings and extensions on the PC, and this runbook already treats all of those as possibly tampered with. So keep nothing in `carl` worth more than the code and the limited token below.
 
-**Install development tools as `<you>`, without sudo.** Use installers that work in your home: [uv](https://docs.astral.sh/uv/) for Python, [mise](https://mise.jdx.dev/) or nvm for Node, and Claude Code's native installer. Use `apt install` as `admin` only for what has no user-level installer, from Ubuntu's archive, never from a script in your home.
+**Install development tools as `carl`, without sudo.** Use installers that work in your home: [uv](https://docs.astral.sh/uv/) for Python, [mise](https://mise.jdx.dev/) or nvm for Node, and Claude Code's native installer. Use `apt install` as `scott` only for what has no user-level installer, from Ubuntu's archive, never from a script in your home.
 
-**Limit what your credentials can reach.** An agent can use any GitHub credentials `<you>` has. So the token you give `gh auth login` (or Git's credential helper) as `<you>` should be a fine-grained token limited to the repos you develop. Check, as `<you>`: `gh auth status` shows that token. Releases are deployed from tags by hand, so nothing an agent pushes reaches the orchestrator without you.
+**Limit what your credentials can reach.** An agent can use any GitHub credentials `carl` has. So the token you give `gh auth login` (or Git's credential helper) as `carl` should be a fine-grained token limited to the repos you develop. Check, as `carl`: `gh auth status` shows that token. Releases are deployed from tags by hand, so nothing an agent pushes reaches the orchestrator without you.
 
-Never put the App key, the production database or `swfactory`'s Claude login in `<you>`. To try the orchestrator while developing, use a separate test App and database.
+Never put the App key, the production database or `swfactory`'s Claude login in `carl`. To try the orchestrator while developing, use a separate test App and database.
 
 ### 3. Tools
 
-As `admin`: `sudo apt install git python3 python3-venv restic`. Python 3.12 or newer is required: check `python3 --version`.
+As `scott`: `sudo apt install git python3 python3-venv restic`. Python 3.12 or newer is required: check `python3 --version`.
 
 ### 4. The code
 
@@ -177,7 +180,7 @@ orchestrator/.venv/bin/pip install ./orchestrator
 install -d -m 700 ~/.factory
 ```
 
-Put `~/swfactory/orchestrator/.venv/bin` and `~/.local/bin` on `swfactory`'s `PATH` at the **top** of `~/.bashrc`, so `ssh swfactory@factory-pc factory status` works. It has to go at the top: bash reads `~/.bashrc` for `ssh` with a command, but Ubuntu's `~/.bashrc` stops early for a non-interactive shell.
+Put `~/swfactory/orchestrator/.venv/bin` and `~/.local/bin` on `swfactory`'s `PATH` at the **top** of `~/.bashrc`, so `ssh swfactory@donut factory status` works. It has to go at the top: bash reads `~/.bashrc` for `ssh` with a command, but Ubuntu's `~/.bashrc` stops early for a non-interactive shell.
 
 ```sh
 sed -i '1i export PATH="$HOME/swfactory/orchestrator/.venv/bin:$HOME/.local/bin:$PATH"' ~/.bashrc
@@ -188,8 +191,8 @@ sed -i '1i export PATH="$HOME/swfactory/orchestrator/.venv/bin:$HOME/.local/bin:
 Give the PC a key of its own. On the App's settings page, **Generate a private key**: a GitHub App can have several, so this one is only ever used here, and can be revoked on its own if the PC is lost, without touching any other key. Copy it to the PC, then delete the downloaded copy from your laptop. The key must exist **only** here.
 
 ```sh
-scp app.private-key.pem swfactory@factory-pc:.factory/app-key.pem
-ssh swfactory@factory-pc chmod 600 .factory/app-key.pem
+scp app.private-key.pem swfactory@donut:.factory/app-key.pem
+ssh swfactory@donut chmod 600 .factory/app-key.pem
 ```
 
 Then, as `swfactory`, write the App's id (on the App's settings page) and the key's path where both the service and `factory doctor` read them. Neither is secret:
@@ -200,7 +203,7 @@ chmod 600 ~/.factory/orchestrator.env
 sed -i '2i set -a; . ~/.factory/orchestrator.env; set +a' ~/.bashrc
 ```
 
-`~/.factory` is mode 700, so only `swfactory` (and root) can read the key, the database and its backups. Check as `<you>`:
+`~/.factory` is mode 700, so only `swfactory` (and root) can read the key, the database and its backups. Check as `carl`:
 
 ```sh
 ls /home/swfactory/.factory    # must fail with "Permission denied"
@@ -220,7 +223,7 @@ The orchestrator runs `claude -p /usage` before dispatching, to apply the [usage
 
 ### 7. The systemd service
 
-As `admin`. The unit file needs no editing: it reads the App's id and key path from `orchestrator.env`.
+As `scott`. The unit file needs no editing: it reads the App's id and key path from `orchestrator.env`.
 
 ```sh
 sudo cp /home/swfactory/swfactory/orchestrator/deploy/factory-orchestrator.service /etc/systemd/system/
@@ -246,12 +249,12 @@ Check it comes back by itself, once after a crash and once after a reboot:
 sudo kill <pid>                                        # the pid from systemctl status
 systemctl status factory-orchestrator                  # a new pid within about 30 seconds
 sudo reboot                                            # then, without logging in:
-ssh swfactory@factory-pc factory status
+ssh swfactory@donut factory status
 ```
 
 ### 8. Let `swfactory` restart its own service
 
-`swfactory` isn't an admin. One sudo rule lets it restart the orchestrator, and nothing else, so releases don't need `admin`. As `admin`:
+`swfactory` isn't an admin. One sudo rule lets it restart the orchestrator, and nothing else, so releases don't need `scott`. As `scott`:
 
 ```sh
 sudo visudo -f /etc/sudoers.d/factory
@@ -266,7 +269,7 @@ swfactory ALL=(root) NOPASSWD: /usr/bin/systemctl restart factory-orchestrator.s
 Check from the laptop. It prints the command back if it's allowed, without running it:
 
 ```sh
-ssh swfactory@factory-pc 'sudo -n -l /usr/bin/systemctl restart factory-orchestrator.service'
+ssh swfactory@donut 'sudo -n -l /usr/bin/systemctl restart factory-orchestrator.service'
 ```
 
 sudo matches the arguments exactly, so the restart must be written exactly as in the rule, `.service` included. Anything else asks for a password and fails.
@@ -297,12 +300,12 @@ Deploy by hand, from a tag, never automatically from `main`.
    sudo /usr/bin/systemctl restart factory-orchestrator.service
    ```
 
-   The [sudo rule](#8-let-swfactory-restart-its-own-service) allows this one command without a password. Installing, enabling or stopping the service still needs `admin`.
+   The [sudo rule](#8-let-swfactory-restart-its-own-service) allows this one command without a password. Installing, enabling or stopping the service still needs `scott`.
 4. Check `factory status` and `factory logs` for the startup lines and the first poll.
 
 Runs in flight keep going on Actions during the restart. The orchestrator collects them when it comes back.
 
-If a unit file itself changed, copy it again as in step 7 (or [Backups](#backups) for the backup units), then, as `admin`:
+If a unit file itself changed, copy it again as in step 7 (or [Backups](#backups) for the backup units), then, as `scott`:
 
 ```sh
 sudo systemctl daemon-reload
@@ -312,16 +315,16 @@ sudo systemctl restart factory-orchestrator
 ## Rolling back
 
 - **Code:** `git checkout v<N-1>`, reinstall, restart.
-- **A bad migration:** before migrating, the orchestrator copies the database to `factory.db.before-v<N>`. Stop the service, put the copy back, and check out the previous tag. Stopping and starting the service needs `admin`; the copy must be made as `swfactory`, so the file stays its own:
+- **A bad migration:** before migrating, the orchestrator copies the database to `factory.db.before-v<N>`. Stop the service, put the copy back, and check out the previous tag. Stopping and starting the service needs `scott`; the copy must be made as `swfactory`, so the file stays its own:
 
   ```sh
-  # as admin
+  # as scott
   sudo systemctl stop factory-orchestrator
   # as swfactory
   cp ~/.factory/factory.db.before-v<N> ~/.factory/factory.db
   rm -f ~/.factory/factory.db-wal ~/.factory/factory.db-shm
   cd ~/swfactory && git checkout v<N-1> && orchestrator/.venv/bin/pip install ./orchestrator
-  # as admin
+  # as scott
   sudo systemctl start factory-orchestrator
   ```
 
@@ -330,7 +333,7 @@ sudo systemctl restart factory-orchestrator
 ## Stopping it
 
 - To stop new work but keep collecting what's in flight: `factory pause`, then `factory resume`.
-- To stop the process, as `admin`: `sudo systemctl stop factory-orchestrator`, and `sudo systemctl disable factory-orchestrator` too if it should stay stopped after a reboot. Runs in flight keep going on Actions, and their files wait there (for 7 days) until it's back.
+- To stop the process, as `scott`: `sudo systemctl stop factory-orchestrator`, and `sudo systemctl disable factory-orchestrator` too if it should stay stopped after a reboot. Runs in flight keep going on Actions, and their files wait there (for 7 days) until it's back.
 
 ## Backups
 
@@ -351,7 +354,7 @@ chmod 600 ~/.factory/restic-password ~/.factory/restic.env
 
 **Keep a copy of the restic password and the storage's credentials off the PC too**, in a password manager. Without them the off-machine copies can't be read, and the PC dying is the case they're for.
 
-Then install the units, as `admin`:
+Then install the units, as `scott`:
 
 ```sh
 sudo cp /home/swfactory/swfactory/orchestrator/deploy/factory-backup.{service,timer} /etc/systemd/system/
@@ -438,7 +441,7 @@ The orchestrator first ran on the family Mac mini, under launchd, as `SWFactory`
 **Then, on the PC:** do steps 0–6, copy the database across, and delete the laptop's copy:
 
 ```sh
-scp ~/factory-handover.db swfactory@factory-pc:.factory/factory.db
+scp ~/factory-handover.db swfactory@donut:.factory/factory.db
 rm ~/factory-handover.db
 ```
 
