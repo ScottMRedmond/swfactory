@@ -22,8 +22,12 @@ The orchestrator is one process (`factory serve`) and one SQLite file. systemd r
 
 ### 0. The PC
 
-1. In the BIOS (F1 at power-on on a ThinkCentre): set **After Power Loss** to **Power On**, so it comes back after a power cut.
-2. Install **Ubuntu Server LTS** (24.04 or newer). Call the machine `factory-pc`, name the installer's account `admin`, and tick **Install OpenSSH server**. `admin` is the only account that can use `sudo`, and you never develop or run agents as it (see [step 2](#2-your-development-account)). Ubuntu Server doesn't sleep and installs security updates by itself (`unattended-upgrades`).
+1. In the BIOS, so it comes back after a power cut with nothing attached. The names vary by maker:
+   - The power-loss setting (**After Power Loss**, **AC Recovery** or similar): **Power On**.
+   - Anything that stops at boot for a missing keyboard or a warning, waiting for F1: turn it off (on a Dell, under **POST Behavior**, **Keyboard Errors** off and **Continue on Warnings and Errors**).
+
+   Some keyboards (wireless, or with n-key rollover) don't work early enough to press the BIOS key at power-on. From Ubuntu, `sudo systemctl reboot --firmware-setup` gets there instead.
+2. Install **Ubuntu Server LTS** (24.04 or newer) over Ethernet. Call the machine `factory-pc`, name the installer's account `admin`, and tick **Install OpenSSH server**. `admin` is the only account that can use `sudo`, and you never develop or run agents as it (see [step 2](#2-your-development-account)). Ubuntu Server doesn't sleep and installs security updates by itself (`unattended-upgrades`).
 3. Let it reboot by itself when an update needs one, such as a new kernel. Otherwise the update is installed but not running until someone reboots. As `admin`, write `/etc/apt/apt.conf.d/52factory-upgrades`:
 
    ```
@@ -32,7 +36,29 @@ The orchestrator is one process (`factory serve`) and one SQLite file. systemd r
    ```
 
    04:30 is after the 03:30 [backup](#backups). The orchestrator comes back by itself after a reboot ([step 7](#7-the-systemd-service)), and runs in flight keep going on Actions. Check (*untested*): `sudo unattended-upgrade --dry-run --debug` runs without errors, and `/var/run/reboot-required` doesn't stay around for more than a day.
-4. Give the laptop the name in `~/.ssh/config`. If the PC answers on the home network as `<hostname>.local` (mDNS), use that as `HostName`; otherwise reserve its IP address in the router's DHCP settings and use the IP. `User` is your development account, `<you>`, which you'll add in step 1, so plain `ssh factory-pc` and VS Code Remote-SSH use it. `AddressFamily inet` keeps SSH on IPv4: a `.local` name can also resolve to an IPv6 address, and the firewall's SSH rule ([step 1](#1-the-accounts-and-ssh)) only lets in IPv4:
+4. To run it on Wi-Fi, keeping Ethernet as an optional extra: Ubuntu Server needs `wpasupplicant` for Wi-Fi, and an install over Ethernet doesn't include it, so with the cable still in, `sudo apt install wpasupplicant`. Then, as `admin`, edit the netplan file (`sudoedit /etc/netplan/*.yaml`). Find the interface names with `ip -br link`: Wi-Fi ones start `wl`, Ethernet ones `en`.
+
+   ```yaml
+   network:
+     version: 2
+     ethernets:
+       <ethernet interface>:
+         optional: true
+         dhcp4: true
+     wifis:
+       <Wi-Fi interface>:
+         dhcp4: true
+         access-points:
+           "<network name>":
+             password: "<Wi-Fi password>"
+   ```
+
+   - `optional: true` on Ethernet stops boot waiting up to 2 minutes (in `systemd-networkd-wait-online`) for a cable that isn't plugged in. Wi-Fi stays required.
+   - If the file was written on other hardware, delete any `match: macaddress:` and `set-name:` lines, or `netplan apply` fails with "Cannot find unique matching interface".
+   - The file holds the Wi-Fi password, so `sudo chmod 600 /etc/netplan/*.yaml`. Then `sudo netplan generate` (prints nothing if the file is valid) and `sudo netplan apply`, and check with `ip -br addr`.
+
+   When both are connected, Ethernet is preferred (route metric 100, against 600 for Wi-Fi).
+5. Give the laptop the name in `~/.ssh/config`. If the PC answers on the home network as `<hostname>.local` (mDNS), use that as `HostName`, so its IP can change and no DHCP reservation is needed (if the name doesn't resolve, `sudo apt install avahi-daemon`). Otherwise reserve its IP address in the router's DHCP settings and use the IP. `User` is your development account, `<you>`, which you'll add in step 1, so plain `ssh factory-pc` and VS Code Remote-SSH use it. `AddressFamily inet` keeps SSH on IPv4: a `.local` name can also resolve to an IPv6 address, and the firewall's SSH rule ([step 1](#1-the-accounts-and-ssh)) only lets in IPv4:
 
    ```
    Host factory-pc
@@ -42,7 +68,7 @@ The orchestrator is one process (`factory serve`) and one SQLite file. systemd r
        ForwardAgent no
    ```
 
-5. Check from the laptop: `ssh admin@factory-pc hostname` prints `factory-pc`. Then pull the PC's power cable, plug it back in without pressing the power button, and check it answers `ssh admin@factory-pc true` again once it has booted.
+6. Check from the laptop: `ssh admin@factory-pc hostname` prints `factory-pc`. Then, with no keyboard, mouse or monitor attached (and the Ethernet cable out, if it runs on Wi-Fi), pull the PC's power cable, plug it back in without pressing the power button, and check it answers `ssh admin@factory-pc true` again once it has booted. On Wi-Fi, allow a minute or two for it to connect and the name to resolve.
 
 ### 1. The accounts and SSH
 
@@ -85,6 +111,8 @@ As `admin` on the PC:
    sudo ufw allow from <home subnet> to any port 22 proto tcp
    sudo ufw enable
    ```
+
+   Ubuntu's default ufw rules already let mDNS through, so `<hostname>.local` keeps resolving; check that `ssh factory-pc true` still works from the laptop.
 
    Nothing else on the PC needs to be reached from outside: the orchestrator only makes outgoing calls to GitHub, and dev servers are reached through VS Code's port forwarding, which runs over SSH.
 5. Check from the laptop that the key gets in, a password is refused, the homes are closed, and the firewall is on:

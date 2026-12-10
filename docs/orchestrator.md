@@ -6,7 +6,7 @@ The orchestrator is written in **Python**. Its language is independent of the ta
 
 ## Where it runs
 
-On the **factory PC**, a small Linux machine of its own (a Lenovo ThinkCentre M80q Tiny running Ubuntu Server), which is always on. It moved there from the family Mac mini; why is in [ADR 0002](adr/0002-orchestrator-on-a-linux-mini-pc.md).
+On the **factory PC**, a small Linux machine of its own, running Ubuntu Server and always on. It moved there from the family Mac mini; why is in [ADR 0002](adr/0002-orchestrator-on-a-linux-mini-pc.md).
 
 - It runs under a dedicated `swfactory` Linux user, whose home only it can read.
 - The same PC is the development machine, under the developer's own account. That account has no sudo at all (admin work is done as a separate `admin` account) and uses rootless Docker, so nothing working as the developer, agents included, can read the orchestrator's secrets. No factory run happens on the PC: runs happen on the runner.
