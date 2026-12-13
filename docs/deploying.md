@@ -210,7 +210,7 @@ docker run --rm -v /home/<admin's or swfactory's home>:/h alpine ls /h     # mus
 echo 'Unattended-Upgrade::Origins-Pattern { "origin=Docker"; };' | sudo tee -a /etc/apt/apt.conf.d/52factory-upgrades
 ```
 
-Check: `sudo unattended-upgrade --dry-run --debug 2>&1 | grep -i 'allowed origins'` ends with `origin=Docker`, and `apt-cache policy docker-ce` shows `o=Docker` (*untested*), so the pattern matches Docker's packages.
+Check: `sudo unattended-upgrade --dry-run --debug 2>&1 | grep -i 'allowed origins'` ends with `origin=Docker`, and `apt-cache policy | grep -A1 download.docker.com` shows `release o=Docker,…`, so the pattern matches Docker's packages.
 
 **A container that writes to a folder of yours should run as root inside it.** In rootless Docker, root in a container is `<you>` on the host, with no more rights than you have. Any other container user maps to one of your subordinate UIDs, such as 100999. Files that user writes to a bind-mounted folder (`docker run -v`) belong to that UID on the host, and `<you>` can't edit or delete them. If an image runs as another user, add `--user root`. Check, as `<you>`: `ls -ln` on the folder shows only your own UID.
 
