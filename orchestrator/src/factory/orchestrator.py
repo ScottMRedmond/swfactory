@@ -396,13 +396,16 @@ def run_once(
     is on (`factory.brakes`: manual pause, `contract_mismatch`, a runner
     refusal, the daily cap, usage): polling, cancelling, collecting and posting
     carry on. With a poller, a startup or wake-up pass also takes a fresh
-    usage reading.
+    usage reading, and any pass reads again after an unreadable one (every 5
+    minutes), so a failure at boot doesn't stand until something is queued.
     """
     woke = (poller or Poller()).poll_all(conn, github, settings)
     held = enrolments.held(conn)
     ctx = workflows.Context(conn, github, settings, runner)
     if woke and poller is not None:
         usage.refresh(conn, settings.limits, datetime.now(UTC), force=True)
+    else:
+        usage.retry_unreadable(conn, settings.limits, datetime.now(UTC))
     workflows.advance(ctx)
     loop.tick(conn, runner, limit=settings.limits.max_in_flight, held=held,
               check=_bundle_check(conn, github, settings),
