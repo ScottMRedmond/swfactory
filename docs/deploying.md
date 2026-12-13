@@ -280,9 +280,9 @@ ls /home/swfactory/.factory    # must fail with "Permission denied"
 
 The orchestrator runs `claude -p /usage` before dispatching, to apply the [usage pause](orchestrator.md#limits-and-brakes). It never runs a model on the PC. As `swfactory`:
 
-1. Install Claude Code with the native installer, which puts `claude` in `~/.local/bin`. The unit's `PATH` includes it.
+1. Install Claude Code with the native installer (`curl -fsSL https://claude.ai/install.sh | bash`), which puts `claude` in `~/.local/bin`. The unit's `PATH` includes it, and so does `~/.bashrc` from [step 4](#4-the-code): if the installer warns it isn't on your `PATH`, ignore its suggested fix and run `source ~/.bashrc`, since the shell you're in started before step 4 changed it.
 2. Run a full `claude auth login`. Over SSH it prints a URL: open it on the laptop and paste the code back. A `setup-token` token isn't enough: `/usage` then returns no usage report, and the factory never dispatches.
-3. Check: `claude -p "/usage" --output-format stream-json --verbose` prints a `usage_report` line.
+3. Check that the orchestrator's own code reads it: `~/swfactory/orchestrator/.venv/bin/python -c 'from factory import usage; print(usage.read_claude())'` prints the limits (`session`, `weekly_all`, …, each with `percent` and `resets_at`), not `no usage_report`.
 
 **From systemd: *untested*.** On the Mac mini, a launchd job got a full `usage_report` from a login made over SSH. On Linux, Claude Code keeps its login in a file under `~/.claude` instead of a keychain, so a service should see it too. After step 7, `factory status` should show a fresh usage reading.
 
