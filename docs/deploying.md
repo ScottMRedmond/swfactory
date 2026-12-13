@@ -255,7 +255,7 @@ sed -i '1i export PATH="$HOME/swfactory/orchestrator/.venv/bin:$HOME/.local/bin:
 
 ### 5. The GitHub App key
 
-Give the PC a key of its own. On the App's settings page, **Generate a private key**: a GitHub App can have several, so this one is only ever used here, and can be revoked on its own if the PC is lost, without touching any other key. Copy it to the PC, then delete the downloaded copy from your laptop. The key must exist **only** here.
+Give the PC a key of its own. On github.com: profile picture → **Settings** → **Developer settings** (bottom of the sidebar) → **GitHub Apps** → **Edit** next to the App, then **Credentials → Key pairs** in the sidebar, and generate a private key there. (Not **Settings → Applications → Installed GitHub Apps**: that's where the App is installed, not its keys.) A GitHub App can have several, so this one is only ever used here, and can be revoked on its own if the PC is lost, without touching any other key. Delete any key nothing uses any more, such as an old machine's. Copy it to the PC, then delete the downloaded copy from your laptop. The key must exist **only** here.
 
 ```sh
 scp app.private-key.pem swfactory@factory-pc:.factory/app-key.pem
@@ -280,9 +280,9 @@ ls /home/swfactory/.factory    # must fail with "Permission denied"
 
 The orchestrator runs `claude -p /usage` before dispatching, to apply the [usage pause](orchestrator.md#limits-and-brakes). It never runs a model on the PC. As `swfactory`:
 
-1. Install Claude Code with the native installer, which puts `claude` in `~/.local/bin`. The unit's `PATH` includes it.
+1. Install Claude Code with the native installer (`curl -fsSL https://claude.ai/install.sh | bash`), which puts `claude` in `~/.local/bin`. The unit's `PATH` includes it, and so does `~/.bashrc` from [step 4](#4-the-code): if the installer warns it isn't on your `PATH`, ignore its suggested fix and run `source ~/.bashrc`, since the shell you're in started before step 4 changed it.
 2. Run a full `claude auth login`. Over SSH it prints a URL: open it on the laptop and paste the code back. A `setup-token` token isn't enough: `/usage` then returns no usage report, and the factory never dispatches.
-3. Check: `claude -p "/usage" --output-format stream-json --verbose` prints a `usage_report` line.
+3. Check that the orchestrator's own code reads it: `~/swfactory/orchestrator/.venv/bin/python -c 'from factory import usage; print(usage.read_claude())'` prints the limits (`session`, `weekly_all`, …, each with `percent` and `resets_at`), not `no usage_report`.
 
 **From systemd: *untested*.** On the Mac mini, a launchd job got a full `usage_report` from a login made over SSH. On Linux, Claude Code keeps its login in a file under `~/.claude` instead of a keychain, so a service should see it too. After step 7, `factory status` should show a fresh usage reading.
 
@@ -494,7 +494,7 @@ The orchestrator first ran on the family Mac mini, under launchd, as `SWFactory`
    openssl rsa -in ~/.factory/app-key.pem -pubout -outform DER | openssl sha256 -binary | openssl base64
    ```
 
-   Then on github.com: profile picture → **Settings** → **Developer settings** (bottom of the sidebar) → **GitHub Apps** → **Edit** next to the App. On the **General** tab, near the bottom, **Private keys** lists each key's SHA256 fingerprint: delete the one that matches. (Not **Settings → Applications → Installed GitHub Apps**: that's where the App is installed, not its keys.)
+   Then on github.com: profile picture → **Settings** → **Developer settings** (bottom of the sidebar) → **GitHub Apps** → **Edit** next to the App. In the sidebar, **Credentials → Key pairs** lists each key's SHA256 fingerprint: delete the one that matches. (Not **Settings → Applications → Installed GitHub Apps**: that's where the App is installed, not its keys.)
 
    GitHub won't delete an App's only key. If the Mac mini's is the only one, do the PC's [step 5](#5-the-github-app-key) first, then come back to this.
 6. **Delete the `SWFactory` user.** End any SSH sessions as `SWFactory` first. Then System Settings → Users & Groups → ⓘ next to `SWFactory` → **Delete User**, choosing **Delete the home folder**. That removes the key file, the database, its backups and the Claude login. Check: `id SWFactory` says there's no such user, and `/Users/SWFactory` is gone.
