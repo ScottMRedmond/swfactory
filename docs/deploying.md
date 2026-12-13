@@ -255,7 +255,7 @@ sed -i '1i export PATH="$HOME/swfactory/orchestrator/.venv/bin:$HOME/.local/bin:
 
 ### 5. The GitHub App key
 
-Give the PC a key of its own. On the App's settings page, **Generate a private key**: a GitHub App can have several, so this one is only ever used here, and can be revoked on its own if the PC is lost, without touching any other key. Copy it to the PC, then delete the downloaded copy from your laptop. The key must exist **only** here.
+Give the PC a key of its own. On github.com: profile picture → **Settings** → **Developer settings** (bottom of the sidebar) → **GitHub Apps** → **Edit** next to the App, then **Credentials → Key pairs** in the sidebar, and generate a private key there. (Not **Settings → Applications → Installed GitHub Apps**: that's where the App is installed, not its keys.) A GitHub App can have several, so this one is only ever used here, and can be revoked on its own if the PC is lost, without touching any other key. Delete any key nothing uses any more, such as an old machine's. Copy it to the PC, then delete the downloaded copy from your laptop. The key must exist **only** here.
 
 ```sh
 scp app.private-key.pem swfactory@factory-pc:.factory/app-key.pem
@@ -494,7 +494,7 @@ The orchestrator first ran on the family Mac mini, under launchd, as `SWFactory`
    openssl rsa -in ~/.factory/app-key.pem -pubout -outform DER | openssl sha256 -binary | openssl base64
    ```
 
-   Then on github.com: profile picture → **Settings** → **Developer settings** (bottom of the sidebar) → **GitHub Apps** → **Edit** next to the App. On the **General** tab, near the bottom, **Private keys** lists each key's SHA256 fingerprint: delete the one that matches. (Not **Settings → Applications → Installed GitHub Apps**: that's where the App is installed, not its keys.)
+   Then on github.com: profile picture → **Settings** → **Developer settings** (bottom of the sidebar) → **GitHub Apps** → **Edit** next to the App. In the sidebar, **Credentials → Key pairs** lists each key's SHA256 fingerprint: delete the one that matches. (Not **Settings → Applications → Installed GitHub Apps**: that's where the App is installed, not its keys.)
 
    GitHub won't delete an App's only key. If the Mac mini's is the only one, do the PC's [step 5](#5-the-github-app-key) first, then come back to this.
 6. **Delete the `SWFactory` user.** End any SSH sessions as `SWFactory` first. Then System Settings → Users & Groups → ⓘ next to `SWFactory` → **Delete User**, choosing **Delete the home folder**. That removes the key file, the database, its backups and the Claude login. Check: `id SWFactory` says there's no such user, and `/Users/SWFactory` is gone.
