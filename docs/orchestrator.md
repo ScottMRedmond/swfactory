@@ -1,6 +1,6 @@
 # Software factory: orchestrator
 
-Status: agreed design, not built. This document specifies the orchestrator: the process that polls GitHub for work, queues and dispatches runs, collects and validates their results, chains tasks into workflows, and does all the writing to GitHub. The rest of the factory (the services, the runners, the runner contract, the tasks and enrolling a repo) is in [software-factory.md](software-factory.md), which also defines the terms **task** and **workflow**.
+Status: agreed design, not built. This document specifies the orchestrator: the process that polls GitHub for work, queues and dispatches runs, collects and validates their results, chains tasks into workflows, and does all the writing to GitHub. The rest of the factory (the services, the runners, the runner contract, the tasks and enrolling a repo) is in [software-factory.md](software-factory.md), which also defines the terms **task** and **workflow**. For a day-to-day how-to, see [Developing with the factory](developing.md).
 
 The orchestrator is written in **Python**. Its language is independent of the tasks, which run on the runner in the base image. The only coupling is [the runner contract](software-factory.md#the-runner-contract), which the orchestrator implements one side of.
 

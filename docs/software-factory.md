@@ -1,6 +1,6 @@
 # Software factory: services
 
-Status: agreed design, not built. This document covers the services, the runners, the runner contract, the tasks' outputs and enrolling a repo. The orchestrator, including the workflows it chains, its limits and its observability, is specified in [orchestrator.md](orchestrator.md). The tasks' prompts come later.
+Status: agreed design, not built. This document covers the services, the runners, the runner contract, the tasks' outputs and enrolling a repo. The orchestrator, including the workflows it chains, its limits and its observability, is specified in [orchestrator.md](orchestrator.md). The tasks' prompts come later. For a day-to-day how-to, see [Developing with the factory](developing.md).
 
 Two terms are used throughout:
 
