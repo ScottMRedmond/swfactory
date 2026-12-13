@@ -1,0 +1,23 @@
+# The factory's own enrolment. See "Enrolling a repo" in
+# docs/software-factory.md; the schema is contracts/enrolment.schema.json.
+
+# No uv.lock: the orchestrator is deployed with pip, so its venv is built the
+# same way, and nothing here leaves an untracked file for an agent to commit.
+setup: >-
+  npm ci &&
+  cd orchestrator && uv venv -q --python 3.14 && uv pip install -q -e '.[dev]'
+
+# Spelled out rather than `npm run check`, so a PR can't weaken the check by
+# editing package.json. The runner tests that drive Docker aren't here: there
+# is no Docker inside the run's container.
+check: >-
+  npx tsc --noEmit -p .sandcastle/agent-workflows &&
+  npx tsc --noEmit -p runner &&
+  npx vitest run &&
+  npx vitest run --config runner/vitest.config.ts
+  runner/contract-types.test.ts runner/workflows.test.ts &&
+  cd orchestrator && .venv/bin/python -m pytest -q
+
+test_paths:
+  - "orchestrator/tests/**"
+  - "**/*.test.ts"
