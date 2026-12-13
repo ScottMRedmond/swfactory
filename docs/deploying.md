@@ -2,7 +2,7 @@
 
 How to set up the orchestrator on the factory PC, release a new version, and recover. The design is in [orchestrator.md](orchestrator.md) (where it runs and [Deploying](orchestrator.md#deploying)), and why it's on this PC is in [ADR 0002](adr/0002-orchestrator-on-a-linux-mini-pc.md).
 
-**Steps 0–8 were run on the PC on 2026-12-13**, on Ubuntu 26.04; the rest hasn't been yet. Steps still marked *untested* are the ones most likely to need fixing.
+**Steps 0–8 and the local [backups](#backups) were run on the PC on 2026-12-13**, on Ubuntu 26.04; the off-machine backup hasn't been yet. Steps still marked *untested* are the ones most likely to need fixing.
 
 The orchestrator is one process (`factory serve`) and one SQLite file. systemd runs it as the `swfactory` user, from `orchestrator/deploy/factory-orchestrator.service`. The same PC is the development machine, under your development account, `<you>`, and is administered as a separate `admin` account. [Steps 0–2](#0-the-pc) set up the three accounts and keep them apart.
 
@@ -433,8 +433,11 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now factory-backup.timer
 sudo systemctl start factory-backup.service     # one backup now, to check it
 sudo ls /home/swfactory/.factory/backups/        # today's copy
+systemctl status factory-backup-offsite         # "start condition unmet" until restic is set up
 systemctl list-timers factory-backup.timer      # the next run
 ```
+
+`/home/swfactory` is closed to `admin`, so give full paths with `sudo` as above, rather than `cd` there. For the same reason, `systemd-analyze verify` run as `admin` reports `factory` as "not executable"; the real run, as `swfactory`, isn't affected.
 
 If a night's backup is missing, `systemctl status factory-backup` shows whether it failed, and `sudo journalctl -u factory-backup` shows why. A missing or unreadable database fails the backup and leaves the old copies alone.
 
