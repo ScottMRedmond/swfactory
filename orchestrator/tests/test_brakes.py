@@ -264,6 +264,45 @@ def test_waking_up_reads_usage_afresh(conn, github, runner, reader):
     assert reader.calls == 2
 
 
+# An unreadable reading (say, taken at boot before DNS works) would otherwise
+# stand until something is queued, and open a usage_unreadable problem after
+# 15 minutes.
+
+
+def test_an_unreadable_reading_is_read_again_after_5_minutes_with_nothing_queued(conn, github, runner, reader):
+    state.record_usage(conn, None, error="unexpected usage_report format", read_at=ago(minutes=6))
+
+    run_once(conn, github, runner)
+
+    assert reader.calls == 1
+    assert state.latest_usage(conn).error is None
+
+
+def test_an_unreadable_reading_is_read_again_while_paused(conn, github, runner, reader):
+    state.set_paused(conn, True)
+    state.record_usage(conn, None, error="unexpected usage_report format", read_at=ago(minutes=6))
+
+    run_once(conn, github, runner)
+
+    assert reader.calls == 1
+
+
+def test_an_unreadable_reading_is_not_read_again_within_5_minutes(conn, github, runner, reader):
+    state.record_usage(conn, None, error="unexpected usage_report format", read_at=ago(minutes=4))
+
+    run_once(conn, github, runner)
+
+    assert reader.calls == 0
+
+
+def test_a_good_reading_is_not_read_again_with_nothing_queued(conn, github, runner, reader):
+    state.record_usage(conn, reading(), read_at=ago(minutes=30))
+
+    run_once(conn, github, runner)
+
+    assert reader.calls == 0
+
+
 # --- the daily cap ---
 
 

@@ -7,7 +7,8 @@ type is marked experimental, so anything unexpected is "unreadable", and an
 unreadable reading stops dispatching (see `factory.brakes`).
 
 `refresh` takes a reading when one is due and stores it with
-`state.record_usage`. `READ` is the seam tests replace; it returns
+`state.record_usage`; `retry_unreadable` takes one again after a failure, even
+with nothing to dispatch. `READ` is the seam tests replace; it returns
 `(limits, None)` or `(None, why it couldn't be read)`.
 """
 
@@ -79,3 +80,16 @@ def refresh(conn: sqlite3.Connection, limits: brakes.Limits, now: datetime, *, f
     if error is not None:
         log.warning("couldn't read Claude usage: %s", error)
     state.record_usage(conn, rows, error=error)
+
+
+def retry_unreadable(conn: sqlite3.Connection, limits: brakes.Limits, now: datetime) -> None:
+    """Read again if the last reading was unreadable and is at least
+    `usage_reuse` old, whether or not anything could be dispatched.
+
+    A reading that fails for a moment, such as at boot before DNS works, then
+    clears itself within minutes, before it opens a `usage_unreadable` problem
+    (after 15 minutes). A good reading is still only taken before dispatching.
+    """
+    reading = state.latest_usage(conn)
+    if reading is not None and reading.error is not None:
+        refresh(conn, limits, now)
