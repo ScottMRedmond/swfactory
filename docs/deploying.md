@@ -35,7 +35,17 @@ The orchestrator is one process (`factory serve`) and one SQLite file. systemd r
    Unattended-Upgrade::Automatic-Reboot-Time "04:30";
    ```
 
-   04:30 is after the 03:30 [backup](#backups). The orchestrator comes back by itself after a reboot ([step 7](#7-the-systemd-service)), and runs in flight keep going on Actions. Check (*untested*): `sudo unattended-upgrade --dry-run --debug` runs without errors, and `/var/run/reboot-required` doesn't stay around for more than a day.
+   04:30 is after the 03:30 [backup](#backups). The orchestrator comes back by itself after a reboot ([step 7](#7-the-systemd-service)), and runs in flight keep going on Actions. An SSH session left open doesn't stop the reboot. Check:
+
+   ```sh
+   cat /etc/apt/apt.conf.d/20auto-upgrades           # Update-Package-Lists and Unattended-Upgrade both "1"
+                                                     # (if not: sudo dpkg-reconfigure -plow unattended-upgrades)
+   apt-config dump | grep -i automatic-reboot        # both settings above
+   sudo unattended-upgrade --dry-run --debug 2>&1 | tail   # ends "upgrade result: True"
+   systemctl list-timers apt-daily-upgrade.timer     # a next run, around 06:00
+   ```
+
+   The upgrade runs each morning, and if it leaves a reboot pending, the reboot waits until the next 04:30. So after a kernel update (*untested*), check that `/var/run/reboot-required` doesn't stay around for more than a day, and `last reboot | head` shows the reboot.
 4. To run it on Wi-Fi, keeping Ethernet as an optional extra: Ubuntu Server needs `wpasupplicant` for Wi-Fi, and an install over Ethernet doesn't include it, so with the cable still in, `sudo apt install wpasupplicant`. Then, as `admin`, edit the netplan file (`sudoedit /etc/netplan/*.yaml`). Find the interface names with `ip -br link`: Wi-Fi ones start `wl`, Ethernet ones `en`.
 
    ```yaml
