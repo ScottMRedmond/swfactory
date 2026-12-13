@@ -135,7 +135,37 @@ As `admin` on the PC:
    ssh -t admin@factory-pc sudo ufw status                # "Status: active", and only the port 22 rule
    ```
 
-SSH works on the home network only. There's no access from away: Tailscale is left for later, if it's ever needed.
+#### Access from away (optional)
+
+Without this, SSH works on the home network only. [Tailscale](https://tailscale.com) adds access from anywhere, with no port forwarding on the router: it only makes outgoing connections.
+
+1. As `admin`, install it and sign the PC in, opening the printed URL on the laptop:
+
+   ```sh
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up
+   ```
+
+   Leave out two flags. Don't use `--ssh`: keep OpenSSH and its keys, so the key-only login and the checks above still hold. Don't set `--operator=<you>`: it would let anything running as you change the PC's Tailscale settings.
+2. In the admin console (login.tailscale.com/admin/machines), pick **Disable key expiry** in the PC's `…` menu. Otherwise it drops off the tailnet after about 180 days, and logging it back in needs you at home.
+3. Let SSH in over Tailscale. Only devices signed into your tailnet can reach `tailscale0`, so "Anywhere" in `ufw status` means your own devices; ufw adds a v6 copy of the rule by itself:
+
+   ```sh
+   sudo ufw allow in on tailscale0 to any port 22 proto tcp
+   ```
+
+4. Install Tailscale on the laptop and sign in with the same account. On macOS the app doesn't put `tailscale` on the `PATH`; the standalone app's settings have **Install CLI**, or alias `tailscale` to `/Applications/Tailscale.app/Contents/MacOS/Tailscale`. Spell `MacOS` exactly: the app crashes ("bundleIdentifier is unknown") when started through a path in different case.
+5. Add a second host to the laptop's `~/.ssh/config`. `<tailnet>` is the MagicDNS suffix, under **DNS** in the admin console or `MagicDNSSuffix` in `tailscale status --json`. Keep `factory-pc` on `<hostname>.local` for home: that name doesn't resolve away from home, and `ssh` just hangs.
+
+   ```
+   Host factory-pc-ts
+       HostName factory-pc.<tailnet>.ts.net
+       AddressFamily inet
+       User <you>
+       ForwardAgent no
+   ```
+
+6. Check from away, such as on a phone's hotspot: `tailscale ping factory-pc` gets a pong, and `ssh factory-pc-ts true` succeeds.
 
 ### 2. Your development account
 
