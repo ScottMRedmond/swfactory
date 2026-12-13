@@ -155,33 +155,62 @@ sudo -l -U <you>                                      # "User <you> is not allow
 sudo grep -rs NOPASSWD /etc/sudoers /etc/sudoers.d      # only the swfactory rule from step 8, once it exists
 ```
 
-**No `docker` group, and no root Docker daemon.** A container started through the system daemon can mount `/home/swfactory`. Use **rootless Docker** instead, which runs a daemon as you, with only your rights. *Untested here.* As `admin`, install Docker Engine from Docker's apt repository (docs.docker.com → Install → Ubuntu), including `docker-ce-rootless-extras`, plus `uidmap`. Then:
+**No `docker` group, and no root Docker daemon.** A container started through the system daemon can mount `/home/swfactory`. Use **rootless Docker** instead, which runs a daemon as you, with only your rights. As `admin`, check that `grep <you> /etc/subuid /etc/subgid` shows a line in each (`adduser` adds them), then install Docker Engine from Docker's apt repository, as in docs.docker.com → Install → Ubuntu (Docker publishes it for each Ubuntu release, 26.04 included):
 
 ```sh
 # as admin
-sudo systemctl disable --now docker.service docker.socket   # no root daemon
-sudo rm -f /var/run/docker.sock                             # and no leftover socket
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+sudo tee /etc/apt/sources.list.d/docker.sources >/dev/null <<SRC
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Signed-By: /etc/apt/keyrings/docker.asc
+SRC
+sudo apt update
+sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-ce-rootless-extras uidmap
+
+sudo systemctl disable --now docker.service docker.socket containerd.service   # no root daemons
+sudo rm -f /var/run/docker.sock
 sudo loginctl enable-linger <you>                        # keep your daemon running when you're logged out
-# as <you>
-dockerd-rootless-setuptool.sh install
-systemctl --user enable docker                              # start it at boot
+```
+
+The install enables the root `containerd` as well as Docker. Rootless Docker starts its own containerd as you, so nothing needs the root one.
+
+Then, as `<you>`, in a fresh `ssh` login rather than `su`, since the user daemon needs a real login session:
+
+```sh
+dockerd-rootless-setuptool.sh install                     # also enables the service, to start at boot
 docker context use rootless
 ```
 
-Check, as `<you>`:
+The tool suggests setting `PATH` and `DOCKER_HOST`; neither is needed, since `/usr/bin` is already on the path and the `rootless` context points at your socket. Its log warns of no `io.max` support: a rootless daemon can't limit containers' disk I/O, which doesn't matter here. On Ubuntu 24.04 and newer, AppArmor restricts the user namespaces rootless Docker needs; the packaged install worked on 26.04 without changes, but if the tool stops with an AppArmor message, follow the one it prints.
+
+Check, as `admin`:
 
 ```sh
-getent group docker                                          # no members after the last ":"
-docker run --rm -v /home/swfactory:/h alpine ls /h           # must fail with "Permission denied"
+systemctl is-enabled docker.service docker.socket containerd.service   # all "disabled"
+ls /var/run/docker.sock /run/containerd/containerd.sock                # neither exists
+getent group docker                                                    # no members after the last ":"
+loginctl show-user <you> -p Linger                                     # Linger=yes
 ```
 
-`unattended-upgrades` only updates packages from Ubuntu's own archive, so it leaves Docker alone. To have Docker's security fixes installed the same way, as `admin`, add to `/etc/apt/apt.conf.d/52factory-upgrades` (from [step 0](#0-the-pc)):
+And as `<you>`:
 
-```
-Unattended-Upgrade::Origins-Pattern { "origin=Docker"; };
+```sh
+docker run --rm hello-world
+docker run --rm -v /home/<admin's or swfactory's home>:/h alpine ls /h     # must fail with "Permission denied"
 ```
 
-Check (*untested*: the origin's name is from Docker's `Release` file, so look there if it doesn't match): `sudo unattended-upgrade --dry-run --debug 2>&1 | grep -i docker` lists `origin=Docker` among the allowed origins.
+`unattended-upgrades` only updates packages from Ubuntu's own archive, so it leaves Docker alone. To have Docker's security fixes installed the same way, as `admin`:
+
+```sh
+echo 'Unattended-Upgrade::Origins-Pattern { "origin=Docker"; };' | sudo tee -a /etc/apt/apt.conf.d/52factory-upgrades
+```
+
+Check: `sudo unattended-upgrade --dry-run --debug 2>&1 | grep -i 'allowed origins'` ends with `origin=Docker`, and `apt-cache policy docker-ce` shows `o=Docker` (*untested*), so the pattern matches Docker's packages.
 
 **A container that writes to a folder of yours should run as root inside it.** In rootless Docker, root in a container is `<you>` on the host, with no more rights than you have. Any other container user maps to one of your subordinate UIDs, such as 100999. Files that user writes to a bind-mounted folder (`docker run -v`) belong to that UID on the host, and `<you>` can't edit or delete them. If an image runs as another user, add `--user root`. Check, as `<you>`: `ls -ln` on the folder shows only your own UID.
 
