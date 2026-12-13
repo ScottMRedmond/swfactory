@@ -411,13 +411,16 @@ sudo systemctl restart factory-orchestrator
 ```sh
 openssl rand -base64 32 > ~/.factory/restic-password
 cat > ~/.factory/restic.env <<'EOF'
-RESTIC_REPOSITORY=<repository>   # e.g. s3:https://s3.us-west-000.backblazeb2.com/BUCKET/factory
+# e.g. s3:https://s3.us-west-000.backblazeb2.com/BUCKET/factory
+RESTIC_REPOSITORY=<repository>
 RESTIC_PASSWORD_FILE=/home/swfactory/.factory/restic-password
 # The storage's credentials, e.g. AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
 EOF
 chmod 600 ~/.factory/restic-password ~/.factory/restic.env
 (set -a; . ~/.factory/restic.env; restic init)
 ```
+
+systemd reads this file too, and unlike a shell it keeps a comment that follows a value as part of the value, so put comments on lines of their own.
 
 **Keep a copy of the restic password and the storage's credentials off the PC too**, in a password manager. Without them the off-machine copies can't be read, and the PC dying is the case they're for.
 
