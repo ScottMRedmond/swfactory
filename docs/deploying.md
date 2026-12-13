@@ -14,7 +14,7 @@ The orchestrator is one process (`factory serve`) and one SQLite file. systemd r
 | Bare repos for checking and pushing bundles | `/home/swfactory/.factory/git/` |
 | Orchestrator log (JSON lines, rotated, 30 days) | `/home/swfactory/.factory/logs/` |
 | stdout and stderr (crashes before logging starts) | the journal: `sudo journalctl -u factory-orchestrator` |
-| Nightly database backups (the newest 14) | `/home/swfactory/.factory/backups/`, and off the machine with restic |
+| Nightly database backups (the newest 14) | `/home/swfactory/.factory/backups/`, and optionally off the machine with restic |
 | The App's id and key path | `/home/swfactory/.factory/orchestrator.env` |
 | GitHub App private key | `/home/swfactory/.factory/app-key.pem` |
 
@@ -404,18 +404,37 @@ sudo systemctl restart factory-orchestrator
 
 ## Backups
 
-`factory backup` copies the database to `backups/factory-<date>.db` beside it (`~/.factory/backups/`) with SQLite's online backup, which is safe while the orchestrator runs, and deletes all but the newest 14 copies. Then restic copies that folder, encrypted, off the machine, keeping 30 daily snapshots. Both run in `factory-backup.service`, started nightly at 03:30 by `factory-backup.timer`. If the PC was off at 03:30, the timer runs it as soon as the PC is back.
+`factory backup` copies the database to `backups/factory-<date>.db` beside it (`~/.factory/backups/`) with SQLite's online backup, which is safe while the orchestrator runs, and deletes all but the newest 14 copies. It runs in `factory-backup.service`, started nightly at 03:30 by `factory-backup.timer`. If the PC was off at 03:30, the timer runs it as soon as the PC is back.
 
-*Untested.* First choose where the off-machine copies go: any restic repository works, such as a NAS over SFTP or a cloud bucket (Backblaze B2, S3). As `swfactory`, write its settings and a password, then create the repository:
+The local copies cover a corrupted database or a bad migration, not a dead drive. For that, restic can also copy them off the machine, encrypted ([below](#off-the-machine-optional)). Losing the database loses history, attempt counts and workflow rows, not work (see [State](orchestrator.md#state)), so the off-machine copy is optional. It matters most once real repos are enrolled and long spec builds are in flight.
+
+Install the units, as `admin`:
+
+```sh
+sudo cp /home/swfactory/swfactory/orchestrator/deploy/factory-backup{.service,.timer,-offsite.service} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now factory-backup.timer
+sudo systemctl start factory-backup.service     # one backup now, to check it
+sudo ls /home/swfactory/.factory/backups/        # today's copy
+systemctl list-timers factory-backup.timer      # the next run
+```
+
+If a night's backup is missing, `systemctl status factory-backup` shows whether it failed, and `sudo journalctl -u factory-backup` shows why. A missing or unreadable database fails the backup and leaves the old copies alone.
+
+### Off the machine (optional)
+
+When `factory-backup.service` succeeds, it starts `factory-backup-offsite.service`, which runs restic, keeping 30 daily snapshots. That unit is skipped unless `/home/swfactory/.factory/restic.env` exists, so turning it on needs no unit changes. Without it, `systemctl status factory-backup-offsite` says the condition wasn't met, which is expected.
+
+*Untested.* Choose where the copies go: any restic repository works, such as a NAS over SFTP or a cloud bucket (Backblaze B2, S3). For B2, make a private bucket and an application key limited to that bucket, read and write, with **Allow List All Bucket Names** off. As `swfactory`, write its settings and a password, then create the repository:
 
 ```sh
 openssl rand -base64 32 > ~/.factory/restic-password
-cat > ~/.factory/restic.env <<'EOF'
+cat > ~/.factory/restic.env <<'END'
 # e.g. s3:https://s3.us-west-000.backblazeb2.com/BUCKET/factory
 RESTIC_REPOSITORY=<repository>
 RESTIC_PASSWORD_FILE=/home/swfactory/.factory/restic-password
 # The storage's credentials, e.g. AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
-EOF
+END
 chmod 600 ~/.factory/restic-password ~/.factory/restic.env
 (set -a; . ~/.factory/restic.env; restic init)
 ```
@@ -424,22 +443,11 @@ systemd reads this file too, and unlike a shell it keeps a comment that follows 
 
 **Keep a copy of the restic password and the storage's credentials off the PC too**, in a password manager. Without them the off-machine copies can't be read, and the PC dying is the case they're for.
 
-Then install the units, as `admin`:
+Check, as `admin`: `sudo systemctl start factory-backup.service`, then `systemctl status factory-backup-offsite` shows it ran and succeeded, and as `swfactory`, `(set -a; . ~/.factory/restic.env; restic snapshots)` shows a snapshot.
 
-```sh
-sudo cp /home/swfactory/swfactory/orchestrator/deploy/factory-backup.{service,timer} /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now factory-backup.timer
-sudo systemctl start factory-backup.service     # one backup now, to check it
-sudo ls /home/swfactory/.factory/backups/        # today's copy
-systemctl list-timers factory-backup.timer      # the next run
-```
+### Restoring
 
-and as `swfactory`: `(set -a; . ~/.factory/restic.env; restic snapshots)` shows the first off-machine snapshot.
-
-If a night's backup is missing, `systemctl status factory-backup` shows whether it failed, and `sudo journalctl -u factory-backup` shows why. A missing or unreadable database fails the backup and leaves the old copies alone.
-
-To restore one, follow the bad-migration steps in [Rolling back](#rolling-back), copying `~/.factory/backups/factory-<date>.db` instead of `factory.db.before-v<N>`, and skipping the checkout. If the local copies are gone too, first get them back from restic, as `swfactory`:
+Follow the bad-migration steps in [Rolling back](#rolling-back), copying `~/.factory/backups/factory-<date>.db` instead of `factory.db.before-v<N>`, and skipping the checkout. If the local copies are gone too and restic is set up, first get them back from it, as `swfactory`:
 
 ```sh
 (set -a; . ~/.factory/restic.env; restic restore latest --target /tmp/restore)
@@ -448,7 +456,7 @@ ls /tmp/restore/home/swfactory/.factory/backups/     # copy one from here, then 
 
 If `factory.db` is lost while the service runs, the orchestrator starts a new, empty one, and each night's copy of it pushes out a good one. Restore within two weeks from the local copies, or within 30 days from restic.
 
-Losing the database loses history and attempt counts, not work (see [State](orchestrator.md#state)). The App key can be regenerated from the App's settings page if it's lost; revoke the old one there too.
+The App key can be regenerated from the App's settings page if it's lost; revoke the old one there too.
 
 ## Moving to another machine
 

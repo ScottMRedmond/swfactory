@@ -1,0 +1,25 @@
+# The off-machine copy of the nightly database backups: restic copies
+# ~swfactory/.factory/backups, encrypted, keeping 30 daily snapshots. Started by
+# factory-backup.service when it succeeds, and skipped unless restic.env exists,
+# so the local copies work on their own. See docs/deploying.md#backups.
+
+[Unit]
+Description=Software factory database backup, off the machine
+ConditionPathExists=/home/swfactory/.factory/restic.env
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=swfactory
+Group=swfactory
+WorkingDirectory=/home/swfactory
+Environment=HOME=/home/swfactory
+# RESTIC_REPOSITORY, RESTIC_PASSWORD_FILE and the storage's credentials.
+EnvironmentFile=/home/swfactory/.factory/restic.env
+ExecStart=/usr/bin/restic backup --host factory-pc /home/swfactory/.factory/backups
+ExecStart=/usr/bin/restic forget --host factory-pc --keep-daily 30 --prune
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full

@@ -13,7 +13,7 @@ On the **factory PC**, a small Linux machine of its own, running Ubuntu Server a
 - systemd starts it at boot and restarts it when it crashes.
 - If the PC is off or the orchestrator is down, a run in flight keeps going on the runner and its files wait there; only new triggers, collecting and the next dispatch wait until it's back. To stop spending usage, `factory pause`, remove trigger labels or stop the service.
 - It is managed from the development laptop over SSH, on the home network only. Access from away (e.g. Tailscale) is left for later.
-- Its database is copied nightly by `factory backup` (a systemd timer), and restic takes the copies off the machine, encrypted.
+- Its database is copied nightly by `factory backup` (a systemd timer), and restic can take the copies off the machine, encrypted.
 - How to set it up is in [deploying.md](deploying.md).
 
 The orchestrator is **one process and one SQLite file**, so moving it to a VM or another machine means copying that file and giving the new machine its own App key.
