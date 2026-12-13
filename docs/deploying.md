@@ -2,7 +2,7 @@
 
 How to set up the orchestrator on the factory PC, release a new version, and recover. The design is in [orchestrator.md](orchestrator.md) (where it runs and [Deploying](orchestrator.md#deploying)), and why it's on this PC is in [ADR 0002](adr/0002-orchestrator-on-a-linux-mini-pc.md).
 
-**Not yet tested on the PC.** This runbook replaces the Mac mini one, which was tested on 2026-11-22. Steps marked *untested* are the ones most likely to need fixing on the first real deploy.
+**Steps 0–8 and the local [backups](#backups) were run on the PC on 2026-12-13**, on Ubuntu 26.04; the off-machine backup hasn't been yet. Steps still marked *untested* are the ones most likely to need fixing.
 
 The orchestrator is one process (`factory serve`) and one SQLite file. systemd runs it as the `swfactory` user, from `orchestrator/deploy/factory-orchestrator.service`. The same PC is the development machine, under your development account, `<you>`, and is administered as a separate `admin` account. [Steps 0–2](#0-the-pc) set up the three accounts and keep them apart.
 
@@ -148,7 +148,7 @@ You develop on this PC as `<you>`, often with an agent working as you. Treat any
 - As `admin`, never run anything from your home: no scripts, checkouts or unit files from `/home/<you>`. This runbook only ever copies from `/home/swfactory/swfactory`, which is a release tag.
 - Every `sudo` on the PC is run as `admin`, except `swfactory`'s one restart rule ([step 8](#8-let-swfactory-restart-its-own-service)).
 
-Check, as `admin` (*untested*: the exact message may differ):
+Check, as `admin`:
 
 ```sh
 sudo -l -U <you>                                      # "User <you> is not allowed to run sudo"
@@ -290,7 +290,16 @@ The orchestrator runs `claude -p /usage` before dispatching, to apply the [usage
 
 ### 7. The systemd service
 
-As `admin`. The unit file needs no editing: it reads the App's id and key path from `orchestrator.env`.
+Start it paused, so it can't act on a leftover trigger label before you've seen which repos it finds. The CLI never creates the database (only `factory serve` does), so as `swfactory`, create it with the same code, then pause:
+
+```sh
+~/swfactory/orchestrator/.venv/bin/python -c 'from factory import db; db.connect("/home/swfactory/.factory/factory.db").close()'
+factory pause
+```
+
+(When moving from another machine, skip this: the copied database is already paused.)
+
+Then as `admin`. The unit file needs no editing: it reads the App's id and key path from `orchestrator.env`.
 
 ```sh
 sudo cp /home/swfactory/swfactory/orchestrator/deploy/factory-orchestrator.service /etc/systemd/system/
@@ -313,11 +322,15 @@ If it won't stay up, look in `sudo journalctl -u factory-orchestrator -n 50` fir
 Check it comes back by itself, once after a crash and once after a reboot:
 
 ```sh
-sudo kill <pid>                                        # the pid from systemctl status
-systemctl status factory-orchestrator                  # a new pid within about 30 seconds
+sudo kill $(systemctl show -p MainPID --value factory-orchestrator)
+sleep 35; systemctl status factory-orchestrator        # a new pid
 sudo reboot                                            # then, without logging in:
-ssh swfactory@factory-pc factory status
+ssh swfactory@factory-pc 'factory status | head -3; factory logs | tail -3'
 ```
+
+On Wi-Fi, the first poll after a reboot can fail with "Temporary failure in name resolution": the service starts before DNS works. Polling retries by itself, and so does a failed usage reading, every 5 minutes.
+
+Before `factory resume`, check that `factory status` lists the repos you expect as `enrolled`, and that none of them has an open issue or PR carrying a trigger label you don't want acted on (`agent:explore`, `agent:implement`, `agent:implement-spec`, `agent:review`).
 
 ### 8. Let `swfactory` restart its own service
 
@@ -336,8 +349,12 @@ swfactory ALL=(root) NOPASSWD: /usr/bin/systemctl restart factory-orchestrator.s
 Check from the laptop. It prints the command back if it's allowed, without running it:
 
 ```sh
-ssh swfactory@factory-pc 'sudo -n -l /usr/bin/systemctl restart factory-orchestrator.service'
+ssh swfactory@factory-pc 'sudo -n -l /usr/bin/systemctl restart factory-orchestrator.service'   # prints the command back
+ssh swfactory@factory-pc 'sudo -n /usr/bin/systemctl stop factory-orchestrator.service'          # must fail
+sudo grep -rs NOPASSWD /etc/sudoers /etc/sudoers.d                                                 # as admin: only this rule
 ```
+
+Ubuntu 26.04's sudo is `sudo-rs`: it refuses with "I'm sorry swfactory. I'm afraid I can't do that" rather than "a password is required", and `visudo -c` names only `/etc/sudoers`, though the files in `sudoers.d` are read.
 
 sudo matches the arguments exactly, so the restart must be written exactly as in the rule, `.service` included. Anything else asks for a password and fails.
 
@@ -416,8 +433,11 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now factory-backup.timer
 sudo systemctl start factory-backup.service     # one backup now, to check it
 sudo ls /home/swfactory/.factory/backups/        # today's copy
+systemctl status factory-backup-offsite         # "start condition unmet" until restic is set up
 systemctl list-timers factory-backup.timer      # the next run
 ```
+
+`/home/swfactory` is closed to `admin`, so give full paths with `sudo` as above, rather than `cd` there. For the same reason, `systemd-analyze verify` run as `admin` reports `factory` as "not executable"; the real run, as `swfactory`, isn't affected.
 
 If a night's backup is missing, `systemctl status factory-backup` shows whether it failed, and `sudo journalctl -u factory-backup` shows why. A missing or unreadable database fails the backup and leaves the old copies alone.
 
