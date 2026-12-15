@@ -37,14 +37,14 @@ jobs:
       # at the commit this run.yml came from (job.workflow_*), so a caller
       # pinned to a branch gets that branch's script. Falls back to main.
       # The factory repo is public, so the target's token can read it.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: ${{ job.workflow_repository || 'ScottMRedmond/swfactory' }}
           ref: ${{ job.workflow_sha || 'main' }}
           path: .factory-runner
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -54,8 +54,8 @@ jobs:
 
       # Docker's GitHub Actions layer cache needs a buildx builder and the
       # runtime token that only actions normally see.
-      - uses: docker/setup-buildx-action@v3
-      - uses: crazy-max/ghaction-github-runtime@v3
+      - uses: docker/setup-buildx-action@v4
+      - uses: crazy-max/ghaction-github-runtime@v4
 
       - name: Run the task
         env:
@@ -80,7 +80,7 @@ jobs:
           cd .factory-runner
           npx tsx runner/run-task.ts "$RUNNER_TEMP/dispatch.json" "$RUNNER_TEMP/factory-out" "$RUNNER_TEMP/factory-work"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: factory-run
