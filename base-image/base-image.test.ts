@@ -77,7 +77,6 @@ describe("the factory base image", () => {
       "implement",
       "implement-spec",
       "pr",
-      "software-factory",
       "to-tickets",
     ]);
   });
